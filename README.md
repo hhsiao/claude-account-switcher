@@ -1,6 +1,9 @@
 <div align="center">
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
+
+> [!IMPORTANT]
+> **Please use the original author's version: [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher).** This repository is only my own copy. I could not wait for a fix to [#104](https://github.com/SnlperStripes/claude-account-switcher/issues/104), so I made one for my own use. It is not maintained for anyone else, and I recommend everyone use the original project instead. The fix is meant to go to the original project as a pull request.
 
 > [!NOTE]
 > **This is hhsiao's fork of [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher).** It is the original switcher plus two changes:

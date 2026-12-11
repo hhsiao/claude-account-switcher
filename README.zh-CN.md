@@ -1,6 +1,17 @@
 <div align="center">
 
-[English](README.md) | 简体中文
+[English](README.md) | 简体中文 | [繁體中文](README.zh-TW.md)
+
+> [!IMPORTANT]
+> **请使用原作者的版本：[SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher)。** 这个仓库只是我自己的一份副本：我等不及 [#104](https://github.com/SnlperStripes/claude-account-switcher/issues/104) 的修复，就自己改了一份给自己用。它不为其他人维护，建议大家还是使用原作者的版本。这个修复会以 pull request 的形式提交给原项目。
+
+> [!NOTE]
+> **这是 hhsiao 对 [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher) 的 fork。** 它在原版之上只改了两处：
+>
+> - **切换后的 Remote Control 标题（[#104](https://github.com/SnlperStripes/claude-account-switcher/issues/104)）。** 切换账号后，Claude 会为每个聊天新开一个 Remote Control 会话，手机和 claude.ai 上会显示成"Chat on &lt;电脑名&gt;"或"Resume interrupted session"。这个 fork 会把每个会话的标题改回聊天本来的标题：切换器启动时、运行中每三分钟一次、以及每次切换之后。它只用当前登录账号自己的令牌，只连 `api.anthropic.com`。
+> - **更新从这个 fork 获取。** 更新检查看的是[这个 fork 的 releases](https://github.com/hhsiao/claude-account-switcher/releases)，版本号排在所基于的原版之后（0.7.103 就是 0.7.1 加上这个修复）。
+>
+> 这个 fork 的 release 只有 Windows 版：[下载 `claude-account-switcher-windows-amd64.exe`](https://github.com/hhsiao/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe)。它没有签名，Windows 可能会显示 SmartScreen 警告：点"更多信息"，再点"仍要运行"。从原版换过来：在托盘里退出切换器，用这个文件替换旧文件再启动；账号和设置保留在数据文件夹里。本 README 的其余部分（包括 winget、Scoop 以及 macOS 和 Linux 的下载）说明的是原项目。
 
 <img src="assets/banner.svg" width="880" alt="Claude 账号切换器：一键切换 Claude 桌面端账号，无需邮箱验证码，聊天也会一起带过去。">
 
