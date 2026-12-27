@@ -3,11 +3,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,22 +20,29 @@ import (
 // The app lists Claude Code chats from claude-code-sessions/<account>/<org>/,
 // one local_<id>.json per chat. The conversations themselves live in
 // ~/.claude/projects and are shared, so making a chat visible in another
-// account only needs its entry file. A deleted_<id> file marks a chat the
-// user deleted; such chats are never copied back.
+// account only needs its entry file. A deleted_<id> file, holding the time
+// of the deletion in milliseconds, marks a chat the user deleted; such chats
+// are never copied back.
 
 // syncSessions copies chat entries from every other account folder into the
-// target account's folder. It adds missing chats and refreshes older copies,
-// it never deletes anything. Local IDs differ between accounts; cliSessionId
-// identifies the actual conversation. An existing target entry keeps its own
-// local ID and account-specific settings. Returns how many entries it wrote.
-func syncSessions(root, account, org string) (int, error) {
+// target account's folder. It adds missing chats and refreshes older copies.
+// Local IDs differ between accounts; cliSessionId identifies the actual
+// conversation. An existing target entry keeps its own local ID and
+// account-specific settings. Archiving and deleting a chat follow it into
+// the target too, see followArchive and followDeletions; an entry removed
+// for a deletion is kept in removed/<account>/<org>. Returns how many
+// entries it wrote.
+func syncSessions(root, account, org, removed string) (int, error) {
 	target := filepath.Join(root, account, org)
+	removeLeftoverTemps(target)
 	dirs, err := filepath.Glob(filepath.Join(root, "*", "*"))
 	if err != nil {
 		return 0, err
 	}
 
 	deleted := map[string]bool{}
+	// Deletions made in other folders, by local ID, with their time.
+	deletedAt := map[string]int64{}
 	var all, sources []sessionIndex
 	targets := map[string]sessionIndex{}
 	protectedTargets := map[string]bool{}
@@ -52,7 +64,11 @@ func syncSessions(root, account, org string) (int, error) {
 			name := e.Name()
 			switch {
 			case strings.HasPrefix(name, "deleted_"):
-				deleted[strings.TrimPrefix(name, "deleted_")] = true
+				id := strings.TrimPrefix(name, "deleted_")
+				deleted[id] = true
+				if !samePath(dir, target) {
+					deletedAt[id] = max(deletedAt[id], deletionTime(filepath.Join(dir, name)))
+				}
 			case strings.HasPrefix(name, "local_") && strings.HasSuffix(name, ".json"):
 				entry, err := readSessionIndex(filepath.Join(dir, name))
 				if err != nil {
@@ -74,9 +90,11 @@ func syncSessions(root, account, org string) (int, error) {
 	}
 	// A deletion marker may name another local alias of the same conversation.
 	deletedCLI := map[string]bool{}
+	deletedCLIAt := map[string]int64{}
 	for _, entry := range all {
 		if deleted[entry.localID()] && entry.cli != "" {
 			deletedCLI[entry.cli] = true
+			deletedCLIAt[entry.cli] = max(deletedCLIAt[entry.cli], deletedAt[entry.localID()])
 		}
 	}
 	// A new account imports the freshest copy once, even with many source aliases.
@@ -85,7 +103,19 @@ func syncSessions(root, account, org string) (int, error) {
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		return 0, err
 	}
-	written := 0
+	// What the sync leaves in each entry it writes or removes, for
+	// archived-sessions.idx: whether the chat is archived.
+	archived := map[string]bool{}
+	// Read before the copies below overwrite any of them.
+	last := latestArchives(all)
+	followDeletions(target, filepath.Join(removed, account, org), targets, func(s sessionIndex) int64 {
+		at := deletedAt[s.localID()]
+		if s.cli != "" {
+			at = max(at, deletedCLIAt[s.cli])
+		}
+		return at
+	}, archived)
+	written := map[string]bool{}
 	for _, s := range sources {
 		if deleted[s.localID()] || deletedCLI[s.cli] {
 			continue
@@ -107,19 +137,208 @@ func syncSessions(root, account, org string) (int, error) {
 			continue
 		}
 		if err := importEntry(s.path, filepath.Join(target, s.name), exists); err != nil {
-			return written, err
+			return len(written), err
 		}
-		written++
+		written[s.name] = true
 		if exists && old.cli != s.cli {
 			log.Printf("%s moved to another Claude Code session, the newer one is kept", s.name)
 			if byIdentity[old.identity()] == s.name {
 				delete(byIdentity, old.identity())
 			}
 		}
+		archived[s.name] = s.archived
 		targets[s.name] = s
 		byIdentity[s.identity()] = s.name
 	}
-	return written, nil
+	err = followArchive(target, targets, last, archived, written)
+	updateArchivedIndex(target, archived)
+	return len(written), err
+}
+
+// The keys that hold whether a chat is archived. Claude sets
+// archiveSetAtMs to the time of every archive and unarchive, also an
+// automatic one, and archivedInTerminalAtMs when a chat was archived in the
+// terminal, which the app may show as archived.
+var archiveKeys = []string{"isArchived", "archiveSetAtMs", "archivedInTerminalAtMs"}
+
+// followArchive gives each target entry the archive state of the copy of
+// the chat that knew it last, in any account (issue #108), from last, see
+// latestArchives. Only the archive keys change, and the entry keeps the
+// later of its own file time and that of the copy it took them from, so the
+// change does not look like work in Claude. It adds the entries it writes
+// to written.
+func followArchive(target string, targets, last map[string]sessionIndex, archived, written map[string]bool) error {
+	names := make([]string, 0, len(targets))
+	for name := range targets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		own, from := targets[name], last[name]
+		if from.path == "" || own.archived == from.archived && own.inTerminal == from.inTerminal {
+			continue
+		}
+		if err := copyArchiveKeys(from, filepath.Join(target, name)); err != nil {
+			return err
+		}
+		written[name] = true
+		archived[name] = from.archived
+	}
+	return nil
+}
+
+// latestArchives picks for each chat, by file name, the copy that knew last
+// whether it is archived. Archiving does not change a chat's last activity,
+// so the newest copy, which the rest of the entry comes from, says nothing
+// about it. A copy knew its state at its latest archive stamp, or when the
+// chat was last worked on in it: a chat worked on in one account after it
+// was archived in another stays open. At the same time an archived copy
+// wins, so an archive Claude did not stamp still reaches a copy that was
+// not worked on since. On a full tie the first copy in all wins.
+func latestArchives(all []sessionIndex) map[string]sessionIndex {
+	last := map[string]sessionIndex{}
+	for _, s := range all {
+		b, ok := last[s.name]
+		if !ok || s.knownAt() > b.knownAt() || s.knownAt() == b.knownAt() && s.shelved() && !b.shelved() {
+			last[s.name] = s
+		}
+	}
+	return last
+}
+
+// copyArchiveKeys sets the archiveKeys of the entry at dst to those the
+// copy from was read with.
+func copyArchiveKeys(from sessionIndex, dst string) error {
+	o, err := readObject(dst)
+	if err != nil {
+		return err
+	}
+	at := from.modTime
+	if info, err := os.Stat(dst); err == nil && info.ModTime().After(at) {
+		at = info.ModTime()
+	}
+	for i, k := range archiveKeys {
+		if v := from.archiveVals[i]; v != nil {
+			o.set(k, v)
+		} else {
+			o.del(k)
+		}
+	}
+	if err := o.write(dst); err != nil {
+		return err
+	}
+	if !at.IsZero() {
+		return os.Chtimes(dst, at, at)
+	}
+	return nil
+}
+
+// followDeletions removes the target entries of chats deleted in another
+// account, as Claude does when the chat is deleted: it writes the deletion
+// marker with the time of the deletion and takes the entry out. The entry
+// goes to keep, so nothing is lost. A chat worked on, archived or unarchived
+// in the target after the deletion stays, and so does one whose deletion
+// time cannot be read. A failure is logged and the entry stays: the chat
+// then shows as before. deletedAt gives the time a target entry's chat was
+// deleted elsewhere, or 0.
+func followDeletions(target, keep string, targets map[string]sessionIndex, deletedAt func(sessionIndex) int64, archived map[string]bool) {
+	names := make([]string, 0, len(targets))
+	for name := range targets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	n := 0
+	for _, name := range names {
+		s := targets[name]
+		at := deletedAt(s)
+		if at <= 0 || at < s.knownAt() {
+			continue
+		}
+		if err := removeDeletedEntry(s.path, filepath.Join(keep, name), filepath.Join(target, "deleted_"+s.localID()), at); err != nil {
+			log.Printf("Keep %s, deleted in another account: %v", s.path, err)
+			continue
+		}
+		delete(targets, name)
+		archived[name] = false
+		n++
+	}
+	if n > 0 {
+		log.Printf("%d chats deleted as in another account, the entries are kept in %s", n, keep)
+	}
+}
+
+// removeDeletedEntry keeps the entry at path in kept, writes the deletion
+// marker and removes the entry.
+func removeDeletedEntry(path, kept, marker string, at int64) error {
+	if err := copyFile(path, kept); err != nil {
+		return err
+	}
+	if _, err := os.Stat(marker); errors.Is(err, os.ErrNotExist) {
+		if err := writeFileAtomic(marker, []byte(strconv.FormatInt(at, 10))); err != nil {
+			return err
+		}
+	}
+	return os.Remove(path)
+}
+
+// deletionTime reads the time in a deletion marker, or 0 when it holds none.
+func deletionTime(path string) int64 {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	at, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil || at < 0 {
+		return 0
+	}
+	return at
+}
+
+// updateArchivedIndex keeps the target's archived-sessions.idx in step with
+// the entries the sync wrote or removed. Claude reads the index as a hint,
+// to load archived chats later, and writes it itself, sorted and without
+// spaces. An index that is not there or that the switcher cannot read is
+// left to Claude.
+func updateArchivedIndex(target string, archived map[string]bool) {
+	if len(archived) == 0 {
+		return
+	}
+	path := filepath.Join(target, "archived-sessions.idx")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var idx struct {
+		V        int      `json:"v"`
+		Archived []string `json:"archived"`
+	}
+	if json.Unmarshal(data, &idx) != nil || idx.V != 1 || idx.Archived == nil {
+		return
+	}
+	ids := map[string]bool{}
+	for _, id := range idx.Archived {
+		ids[id] = true
+	}
+	for name, on := range archived {
+		ids[strings.TrimSuffix(name, ".json")] = on
+	}
+	list := []string{}
+	for id, on := range ids {
+		if on {
+			list = append(list, id)
+		}
+	}
+	sort.Strings(list)
+	out, err := json.Marshal(struct {
+		V        int      `json:"v"`
+		Archived []string `json:"archived"`
+	}{1, list})
+	if err != nil || bytes.Equal(out, data) {
+		return
+	}
+	if err := writeFileAtomic(path, out); err != nil {
+		log.Printf("update %s: %v", path, err)
+	}
 }
 
 // A chat's Remote Control and cloud sessions live on claude.ai under the
@@ -129,10 +348,31 @@ func syncSessions(root, account, org string) (int, error) {
 // These keys stay with each account's own copy of the chat.
 var accountKeys = []string{"bridgeSessionIds", "cloudSessionId", "remoteControlKeptServerCopyId"}
 
+// Each account also has its own star and connectors for a chat. The app
+// shows the star from a list of starred chats it keeps per account, and from
+// that list only ever sets isStarred to true, so a star copied in from
+// another account would stay in the entry without showing in the sidebar.
+// The chat's connectors and which of their tools are on belong to the
+// account too, since each account has connectors of its own. These keys
+// stay with each account's own copy of the chat as well. The connectors
+// withheld from the chat, withheldConnectorHosts, are not among them: the
+// app matches that list by the connector's address, whichever account it
+// belongs to, so it comes with the newest copy like the rest of the entry.
+var accountLocalKeys = []string{"isStarred", "remoteMcpServersConfig", "enabledMcpTools", "connectorWireNames"}
+
 // importEntry copies another account's chat entry to dst and keeps the
-// accountKeys of the entry already at dst, or leaves them out for a new one.
+// accountKeys and accountLocalKeys of the entry already at dst, or leaves
+// them out for a new one. When that leaves the entry as it is in src, it
+// writes the bytes of src it read. Either way dst gets src's time, see
+// writeEntry. It writes nothing when src cannot be read: copying src again
+// by its path could bring bytes nobody looked at, and a src gone by then
+// would remove dst's entry, see copyFile.
 func importEntry(src, dst string, hasDst bool) error {
-	o, err := readObject(src)
+	data, at, err := readWithTime(src)
+	if err != nil {
+		return err
+	}
+	o, err := parseObject(src, data)
 	if err != nil {
 		return err
 	}
@@ -143,28 +383,142 @@ func importEntry(src, dst string, hasDst bool) error {
 		}
 	}
 	changed := false
-	for _, k := range accountKeys {
-		_, inSrc := o.get(k)
-		v, inOwn := own.get(k)
-		changed = changed || inSrc || inOwn
+	for _, k := range slices.Concat(accountKeys, accountLocalKeys) {
+		v, inSrc := o.get(k)
+		w, inOwn := own.get(k)
+		changed = changed || inSrc != inOwn || inOwn && !sameJSON(v, w)
 		if inOwn {
-			o.set(k, v)
+			o.set(k, w)
 		} else {
 			o.del(k)
 		}
 	}
-	if !changed {
-		return copyFile(src, dst)
+	entryRead(src)
+	if changed {
+		if data, err = o.encode("\t"); err != nil {
+			return err
+		}
 	}
-	return o.write(dst)
+	return writeEntry(dst, data, at)
+}
+
+// sameJSON reports whether a and b hold the same JSON value, whatever their
+// spacing or the order of their keys.
+func sameJSON(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	x, errA := decodeJSON(a)
+	y, errB := decodeJSON(b)
+	return errA == nil && errB == nil && reflect.DeepEqual(x, y)
+}
+
+// decodeJSON reads data as any JSON value, numbers as written.
+func decodeJSON(data []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	err := dec.Decode(&v)
+	return v, err
+}
+
+// readWithTime reads the file at path, and when it was last written, from
+// one open of it.
+func readWithTime(path string) ([]byte, time.Time, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	return data, info.ModTime(), nil
+}
+
+// entryTempSuffix ends the name of the temporary file writeEntry writes
+// next to an entry, local_<id>.json.<random>.switcher-tmp.
+const entryTempSuffix = ".switcher-tmp"
+
+// removeLeftoverTemps removes the temporary files writeEntry left in dir when
+// the switcher stopped between writing one and renaming it into place. Each
+// has a name of its own, so a new write does not replace an old one. Only
+// the switcher writes such names, and only during a sync, which runs one at
+// a time, so none of them is still in use.
+func removeLeftoverTemps(dir string) {
+	paths, _ := filepath.Glob(filepath.Join(dir, "local_*.json.*"+entryTempSuffix))
+	n := 0
+	for _, p := range paths {
+		if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Remove(p); err != nil {
+			log.Printf("remove leftover %s: %v", p, err)
+			continue
+		}
+		n++
+	}
+	if n > 0 {
+		log.Printf("removed %d leftover temporary chat entries in %s", n, dir)
+	}
+}
+
+// writeEntry writes data, made from a file last written at, to dst and
+// gives dst that time too, as copyFile does: a copy, or a copy that keeps
+// some of dst's own, is no sign that anyone is at work in Claude, see
+// lastChatWrite. It writes a temporary file of its own next to dst and
+// gives it the time before it takes dst's place, so dst never shows a
+// write that did not happen. On an error it removes that file and no other.
+func writeEntry(dst string, data []byte, at time.Time) (err error) {
+	f, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*"+entryTempSuffix)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		if rmErr := os.Remove(f.Name()); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			err = errors.Join(err, rmErr)
+		}
+	}()
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = setFileTime(f.Name(), at, at)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), dst)
+	}
+	return err
 }
 
 type sessionIndex struct {
 	path, name, cli string
 	activity        int64
+	// archived is isArchived, inTerminal whether archivedInTerminalAtMs is
+	// set, and archiveAt the later of archiveSetAtMs and
+	// archivedInTerminalAtMs, see archiveKeys.
+	archived, inTerminal bool
+	archiveAt            int64
+	// archiveVals are the values of archiveKeys, nil where a key is missing,
+	// and modTime when the entry was last written.
+	archiveVals [3]json.RawMessage
+	modTime     time.Time
 }
 
 func readSessionIndex(path string) (sessionIndex, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return sessionIndex{}, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return sessionIndex{}, err
@@ -172,6 +526,10 @@ func readSessionIndex(path string) (sessionIndex, error) {
 	var entry *struct {
 		CLISessionID   string `json:"cliSessionId"`
 		LastActivityAt int64  `json:"lastActivityAt"`
+		// Read leniently: an odd value here must not cost the chat.
+		IsArchived             json.RawMessage `json:"isArchived"`
+		ArchiveSetAtMs         json.RawMessage `json:"archiveSetAtMs"`
+		ArchivedInTerminalAtMs json.RawMessage `json:"archivedInTerminalAtMs"`
 	}
 	if err := json.Unmarshal(data, &entry); err != nil {
 		return sessionIndex{}, fmt.Errorf("read session index %s: %w", path, err)
@@ -179,7 +537,35 @@ func readSessionIndex(path string) (sessionIndex, error) {
 	if entry == nil {
 		return sessionIndex{}, fmt.Errorf("session index %s is not an object", path)
 	}
-	return sessionIndex{path: path, name: filepath.Base(path), cli: entry.CLISessionID, activity: entry.LastActivityAt}, nil
+	terminalAt, inTerminal := millis(entry.ArchivedInTerminalAtMs)
+	setAt, _ := millis(entry.ArchiveSetAtMs)
+	return sessionIndex{
+		path: path, name: filepath.Base(path), cli: entry.CLISessionID, activity: entry.LastActivityAt,
+		archived: string(entry.IsArchived) == "true", inTerminal: inTerminal, archiveAt: max(setAt, terminalAt),
+		archiveVals: [3]json.RawMessage{entry.IsArchived, entry.ArchiveSetAtMs, entry.ArchivedInTerminalAtMs},
+		modTime:     info.ModTime(),
+	}, nil
+}
+
+// millis reads a time in milliseconds the way Claude checks one: a number.
+func millis(raw json.RawMessage) (int64, bool) {
+	var v float64
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil {
+		return 0, false
+	}
+	return int64(v), true
+}
+
+// knownAt is when this copy of a chat last knew whether the chat is
+// archived: at its latest archive stamp, or when the chat was last worked
+// on in it.
+func (s sessionIndex) knownAt() int64 {
+	return max(s.activity, s.archiveAt)
+}
+
+// shelved reports whether the copy shows the chat as archived.
+func (s sessionIndex) shelved() bool {
+	return s.archived || s.inTerminal
 }
 
 func (s sessionIndex) identity() string {

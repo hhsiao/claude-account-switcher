@@ -43,7 +43,8 @@ jobs:
         shell: bash
         run: |
           v=$(sed -n 's/^const version = "\(.*\)"/\1/p' main.go)
-          go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --product-version "$v.0" --file-version "$v.0"
+          if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then v="$v.0"; fi
+          go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --product-version "$v" --file-version "$v"
       - name: Build
         shell: bash
         run: |

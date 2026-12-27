@@ -57,13 +57,14 @@ func latestRelease(ctx context.Context) (string, error) {
 	return v, nil
 }
 
-// parseVersion splits "1.2.3" into its numbers, nil when v is not a version.
+// parseVersion splits three- or four-component versions into four numbers,
+// nil when v is not a version. The fourth component defaults to zero.
 func parseVersion(v string) []int {
 	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
+	if len(parts) != 3 && len(parts) != 4 {
 		return nil
 	}
-	nums := make([]int, len(parts))
+	nums := make([]int, 4)
 	for i, p := range parts {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 0 {
@@ -76,6 +77,14 @@ func parseVersion(v string) []int {
 
 // newerVersion says whether version a comes after version b.
 func newerVersion(a, b string) bool {
+	// The fork previously published 0.7.103 for upstream 0.7.1 plus fixes.
+	// Keep that historical release below 0.7.3.1 in the new numbering.
+	if a == "0.7.103" {
+		a = "0.7.1.103"
+	}
+	if b == "0.7.103" {
+		b = "0.7.1.103"
+	}
 	x, y := parseVersion(a), parseVersion(b)
 	if x == nil || y == nil {
 		return false

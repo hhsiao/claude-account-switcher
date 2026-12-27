@@ -65,6 +65,9 @@ type State struct {
 	CLIFollow bool `json:"cliFollow,omitempty"`
 	// NoNotifications turns the desktop notifications off.
 	NoNotifications bool `json:"noNotifications,omitempty"`
+	// NoRemoteTitles stops giving the remote sessions the titles of their
+	// chats, see keepRemoteTitles.
+	NoRemoteTitles bool `json:"noRemoteTitles,omitempty"`
 }
 
 // switchCause says why a switch happened.
@@ -171,6 +174,10 @@ func newSwitcher(dir string) *switcher {
 func (s *switcher) statePath() string             { return filepath.Join(s.dir, "state.json") }
 func (s *switcher) profileDir(uuid string) string { return filepath.Join(s.dir, "accounts", uuid) }
 func (s *switcher) backupsDir() string            { return filepath.Join(s.dir, "backups") }
+
+// removedChatsDir keeps the chat entries a switch removed to follow a
+// deletion in another account, by account and organization.
+func (s *switcher) removedChatsDir() string { return filepath.Join(s.dir, "removed-chats") }
 
 // app looks the data folder up on every use, because Claude can move it in an
 // update while the switcher keeps running.
@@ -739,7 +746,7 @@ func (s *switcher) switchTo(uuid string, cause switchCause) (err error) {
 		if err := restoreProfile(s.app(), s.profileDir(uuid)); err != nil {
 			return fmt.Errorf(tr("restore sign-in: %w", "恢复登录：%w"), err)
 		}
-		n, err := syncSessions(s.app().sessionsDir(), target.UUID, target.Org)
+		n, err := syncSessions(s.app().sessionsDir(), target.UUID, target.Org, s.removedChatsDir())
 		log.Printf("switched to %s, %d chats imported", target.label(), n)
 		s.importProjects(target)
 		s.importTasks(active, target)
@@ -821,7 +828,7 @@ func (s *switcher) importInto(active string) error {
 	} else if err := s.saveActive(active); err != nil {
 		return fmt.Errorf(tr("save current sign-in: %w", "保存当前登录：%w"), err)
 	}
-	n, err := syncSessions(s.app().sessionsDir(), a.UUID, a.Org)
+	n, err := syncSessions(s.app().sessionsDir(), a.UUID, a.Org, s.removedChatsDir())
 	log.Printf("%d chats imported into %s", n, a.label())
 	s.importProjects(a)
 	s.importTasks(active, a)
@@ -907,6 +914,8 @@ type snapshot struct {
 	CLIFollow bool
 	CLINote   string
 	Notify    bool
+	// RemoteTitles is on while the remote sessions get their chats' titles.
+	RemoteTitles bool
 }
 
 func (s *switcher) snapshot() snapshot {
@@ -914,7 +923,7 @@ func (s *switcher) snapshot() snapshot {
 	defer s.mu.Unlock()
 	snap := snapshot{Active: s.active, AutoSwitch: s.st.AutoSwitch, SpendWeekly: s.st.SpendWeekly, ModelLimit: s.st.ModelLimit, Threshold: s.st.Threshold,
 		Status: s.status, Note: s.autoNote(time.Now()), Busy: s.busy.Load(), CLIFollow: s.st.CLIFollow, CLINote: s.cli.note,
-		Notify: !s.st.NoNotifications}
+		Notify: !s.st.NoNotifications, RemoteTitles: !s.st.NoRemoteTitles}
 	if !s.st.NoUpdateCheck && newerVersion(s.st.LatestVersion, version) {
 		snap.Update = s.st.LatestVersion
 	}

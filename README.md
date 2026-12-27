@@ -6,12 +6,9 @@ English | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 > **Please use the original author's version: [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher).** This repository is only my own copy. I could not wait for a fix to [#104](https://github.com/SnlperStripes/claude-account-switcher/issues/104), so I made one for my own use. It is not maintained for anyone else, and I recommend everyone use the original project instead. The fix is meant to go to the original project as a pull request.
 
 > [!NOTE]
-> **This is hhsiao's fork of [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher).** It is the original switcher plus two changes:
+> **This is hhsiao’s personal fork of [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher).** Version 0.7.3.1 includes upstream 0.7.3. The original Remote Control title fix (#104) is now part of upstream, including its new menu toggle.
 >
-> - **Remote Control titles after a switch ([#104](https://github.com/SnlperStripes/claude-account-switcher/issues/104)).** After a switch, Claude starts a new Remote Control session for each chat, and the phone and claude.ai show it as "Chat on &lt;computer&gt;" or "Resume interrupted session". This fork gives each session its chat's title again: when the switcher starts, every three minutes while it runs, and right after a switch. It uses the signed-in account's own token, and only with `api.anthropic.com`. The fix is also meant for the original project, as a pull request.
-> - **Updates come from this fork.** The update check looks at [this fork's releases](https://github.com/hhsiao/claude-account-switcher/releases), and its version numbers sort after the upstream version they are built on (0.7.103 is 0.7.1 with the fix).
->
-> This fork's releases have the Windows build only: [download `claude-account-switcher-windows-amd64.exe`](https://github.com/hhsiao/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe). It is not signed, so Windows may show a SmartScreen warning: choose "More info", then "Run anyway". To switch to it from the original, quit the switcher in the tray, put this file in place of the old one and start it; your accounts and settings stay in the data folder. The rest of this README, including winget, Scoop and the macOS and Linux downloads, describes the original project.
+> The fork checks its own [releases](https://github.com/hhsiao/claude-account-switcher/releases) for updates. The fourth version component identifies the fork revision. Version 0.7.103 was the previous numbering scheme; its updater cannot recognize four-component versions. Quit the running switcher and manually replace the executable with the corresponding new binary from the fork’s releases. Accounts and settings remain in the data folder. The rest of this README describes the upstream project and its package-manager entries.
 
 <img src="assets/banner.svg" width="880" alt="Claude Account Switcher: switch the Claude desktop app between accounts. No email code, your chats come along.">
 
@@ -41,6 +38,8 @@ and the only server they ever go to is `api.anthropic.com`.
 [Install](#install) · [First run](#first-run) · [Auto-switch](#auto-switch) · [How it works](#how-it-works) · [FAQ](#faq) · [Troubleshooting](#troubleshooting)
 
 <img src="assets/demo.gif" width="720" alt="Demo: the 5-hour limit hits, another account is picked from the tray, Claude restarts on it and the same chat keeps going">
+
+⭐ If the switcher saves you time, a star helps other Claude users find it.
 
 Unofficial. Not affiliated with or endorsed by Anthropic.
 
@@ -97,7 +96,7 @@ Download the file for your platform and run it. No installer, no runtime, one fi
 | Platform | Download | Status |
 | --- | --- | --- |
 | 🪟 Windows 10/11 | [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe), or winget / Scoop below | Stable |
-| 🍎 macOS, universal | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | Builds in CI, not yet tested on a real Mac |
+| 🍎 macOS, universal | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | Works on Apple silicon, Intel not tested yet |
 | 🐧 Linux x64 | [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64) | Beta |
 | 🐧 Linux arm64 | [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64) | Beta |
 
@@ -127,7 +126,7 @@ The download is not executable yet and Gatekeeper blocks it. Run this once in th
 chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
 ```
 
-The first start asks once whether it may read "Claude Safe Storage" from your keychain; that is the key Claude uses to encrypt its sign-in. Nobody has tested the macOS build on a real Mac yet, so a [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) is very welcome.
+The first start asks once whether it may read "Claude Safe Storage" from your keychain; that is the key Claude uses to encrypt its sign-in. Users run it on Apple silicon Macs, see the reports for [macOS 14.5](https://github.com/SnlperStripes/claude-account-switcher/issues/97) and [macOS 27.2](https://github.com/SnlperStripes/claude-account-switcher/issues/110). There is no report from an Intel Mac yet, so a [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) is very welcome.
 
 ### Linux (beta)
 
@@ -243,9 +242,17 @@ Right before Claude quits, the switcher reads the end of every Claude Code conve
 
 For each chat you keep checked, the switcher writes the mark Claude itself leaves when it quits during a reply (`interruptedByQuitAt`) into that chat's entry of the account you switch to, and removes the mark from the other accounts' copies, so the chat is not continued twice. Claude continues marked chats for 24 hours after the restart; a chat it cannot reach in that time simply stays where it stopped.
 
-On Windows the window is drawn with WebView2, which comes with Windows 11 and current Windows 10. Without it, a plain Windows dialog asks the same question. On macOS it uses WebKit; like the rest of the macOS build, this has not been tested on a real Mac yet. On Linux it is a `zenity` or `kdialog` dialog.
+On Windows the window is drawn with WebView2, which comes with Windows 11 and current Windows 10. Without it, a plain Windows dialog asks the same question. On macOS it uses WebKit. On Linux it is a `zenity` or `kdialog` dialog.
 
 </details>
+
+## Remote Control titles
+
+A Remote Control session belongs to the account that started it, so after a switch Claude starts a new one for each chat that has Remote Control on. Claude gives a new session no title: on claude.ai and the phone it shows up as `Chat on <computer>`, or named after its first message, until you rename the chat in the app.
+
+The switcher does that rename for you. At start, every three minutes and right after a switch, it looks at the signed-in account's chats changed in the last 14 days. Where a chat's current Remote Control session has another title than the chat, it sets the chat's title on that session through `api.anthropic.com`, with that account's own sign-in. Chats without Remote Control cause no requests, and a session that already has the right title is not asked about again while the switcher runs.
+
+A title you changed on claude.ai or the phone can be set back to the chat's title in the app the next time the switcher starts. Turn it off with **Name Remote Control sessions like their chats** in the menu.
 
 ## Claude Code in the terminal
 
@@ -281,8 +288,9 @@ Claude keeps its sign-in in two places inside its data folder:
 | --- | --- | --- |
 | Sign-in tokens | `config.json`: `oauth:tokenCacheV2`, `oauth:tokenCache`, `lastKnownAccountUuid` | Saves and restores these three entries, leaves every other entry untouched. Calls a switch off when `config.json`, or the last save Claude left in `config.json.journal`, has another token cache (`oauth:tokenCache…`), as a Claude update might add. Claude's other `oauth:` state stays as it is |
 | Web session | `Network/Cookies` | Saves and restores the file while Claude is closed |
-| Chat list | `claude-code-sessions/<account>/<organization>/local_<id>.json` | Copies missing entries in, refreshes older ones, never deletes |
-| Deleted chats | `deleted_<id>` next to the entries | Reads them, so a deleted chat is never copied back |
+| Chat list | `claude-code-sessions/<account>/<organization>/local_<id>.json` | Copies missing entries in and refreshes older ones. Each account keeps its own Remote Control sessions (`bridgeSessionIds`, `cloudSessionId`, `remoteControlKeptServerCopyId`), star (`isStarred`) and connectors (`remoteMcpServersConfig`, `enabledMcpTools`, `connectorWireNames`) for a chat: a refreshed entry keeps the account's own, and a new copy starts without them. The connectors withheld from a chat (`withheldConnectorHosts`) come with the newest copy, like the rest of the entry |
+| Archived chats | `isArchived`, `archiveSetAtMs` and `archivedInTerminalAtMs` in the entries, `archived-sessions.idx` next to them | A chat archived or unarchived in one account is archived or unarchived in the others too: the copy whose archive time (`archiveSetAtMs`) or last activity is latest decides, only these three keys change. A chat worked on after it was archived elsewhere stays open. Keeps an `archived-sessions.idx` that is there in step with the entries |
+| Deleted chats | `deleted_<id>` next to the entries | Reads them, so a deleted chat is never copied back. A chat deleted in one account is deleted in the others too, unless it was worked on there after the deletion: the switcher writes the same `deleted_<id>` and moves the entry to `removed-chats/<account>/<organization>` in its data folder. The switcher does not touch the conversation itself in `~/.claude/projects` |
 | Projects | `local-agent-mode-sessions/<account>/<organization>/spaces.json` | Adds missing projects, refreshes older ones, never deletes. Leaves out the claude.ai project link of the other organization, and a project you deleted in an account is not copied back |
 | Scheduled tasks | `claude-code-sessions/<account>/<organization>/scheduled-tasks.json` | Gives every account the same list. The account you switch away from has your latest edits, and the run times of all copies are merged, so a slot that ran in one account does not run again in the next. A task you delete in one account goes away in all of them. The same task set up in two accounts (same name and schedule) is kept once, the copy whose prompt you edited last |
 | Chats stopped by a switch | `interruptedByQuitAt` in their `local_<id>.json` | Sets Claude's own quit mark on the chats you chose to continue, removes it from the other accounts' copies and from chats you unchecked |
@@ -310,7 +318,7 @@ Before each switch, `config.json`, its journal and the cookie store are backed u
 | Saved sign-ins, state, backups, log | `~/.claude-account-switcher` (`%USERPROFILE%\.claude-account-switcher` on Windows), **Open data folder** in the menu. On Windows, `webview` in there is the WebView2 profile of the window that asks which chats continue |
 | Tokens | The app's are stored exactly as Claude encrypted them, never written in plain text, never sent anywhere but `api.anthropic.com` |
 | Claude Code tokens, only with the terminal option | Kept the way Claude Code keeps them itself on Windows and Linux: plain JSON readable only by your user, in `accounts/<id>/cli.json` and `cli-backups`. Never sent anywhere and never refreshed by the switcher. Turning the option off stops all of it; delete those files to remove the copies |
-| Network | `api.anthropic.com` for profiles and usage. `api.github.com` once a day for the latest version number, off with `"noUpdateCheck": true` in `state.json`. `github.com` only when you click to update |
+| Network | `api.anthropic.com` for profiles and usage, and for the titles of Remote Control sessions, see [Remote Control titles](#remote-control-titles). `api.github.com` once a day for the latest version number, off with `"noUpdateCheck": true` in `state.json`. `github.com` only when you click to update |
 | Remove an account | Quit the switcher, delete its folder under `accounts/` and its entry in `state.json` |
 | Uninstall | Turn off **Start at login**, quit, delete the binary and the data folder |
 
@@ -366,7 +374,7 @@ Install the switcher, add each account once with **Add account…**, then pick a
 <details>
 <summary><b>What happens to my Claude Code chats when I switch accounts?</b></summary>
 
-They come along. The switcher copies the chat list and projects of your other accounts into the one you switch to, so the chat you were in shows up in the sidebar and you can keep going.
+They come along. The switcher copies the chat list and projects of your other accounts into the one you switch to, so the chat you were in shows up in the sidebar and you can keep going. Each account keeps its own Remote Control sessions, star and connectors for a chat.
 
 </details>
 
@@ -417,7 +425,7 @@ Start the switcher. Its tray icon is a ring that fills with your 5-hour usage, o
 <details>
 <summary><b>Can I see my Claude usage in the macOS menu bar?</b></summary>
 
-The macOS build puts the same ring in the menu bar, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
+Yes. The macOS build puts the same ring in the menu bar, and the menu shows the 5-hour and weekly limits with reset times.
 
 </details>
 
@@ -447,7 +455,7 @@ Yes. It finds the Store app's real data folder and works with the direct downloa
 <details>
 <summary><b>Does it work on macOS?</b></summary>
 
-It builds for macOS (universal) in CI, but nobody has tested it on a real Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
+Yes. Users run it on Apple silicon Macs, see the reports for [macOS 14.5](https://github.com/SnlperStripes/claude-account-switcher/issues/97) and [macOS 27.2](https://github.com/SnlperStripes/claude-account-switcher/issues/110). The download is universal, but there is no report from an Intel Mac yet. A [test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps.
 
 </details>
 
@@ -538,10 +546,9 @@ Do not paste tokens, cookies or `config.json`.
 ## Contributing
 
 - 🐛 Bug reports, ideas and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
-- 🍎 Got a Mac? A [macOS test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps a lot, even if everything just worked.
+- 🍎 Got a Mac, above all one with Intel? A [macOS test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml) helps a lot, even if everything just worked.
 - 🐧 Running Linux? A [Linux test report](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=linux_report.yml) helps the same way.
 - 🔒 Found a security problem? Please report it privately, see [SECURITY.md](SECURITY.md).
-- ⭐ If the switcher saves you time, a star helps other Claude users find it.
 
 ## License
 

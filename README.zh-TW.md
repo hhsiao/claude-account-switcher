@@ -6,12 +6,9 @@
 > **請使用原作者的版本：[SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher)。** 這個 repo 只是我自己的一份複本：我等不及 [#104](https://github.com/SnlperStripes/claude-account-switcher/issues/104) 的修正，就自己改了一份給自己用。它不為其他人維護，建議大家還是使用原作者的版本。這個修正會以 pull request 的方式提給原專案。
 
 > [!NOTE]
-> **這是 hhsiao 對 [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher) 的 fork。** 它在原版之上只改了兩處：
+> **這是 hhsiao 對 [SnlperStripes/claude-account-switcher](https://github.com/SnlperStripes/claude-account-switcher) 的個人 fork。** 0.7.3.1 已同步上游 0.7.3，原先的 Remote Control 標題修正（#104）已納入上游，並新增選單開關。
 >
-> - **切換後的 Remote Control 標題（[#104](https://github.com/SnlperStripes/claude-account-switcher/issues/104)）。** 切換帳號後，Claude 會替每個聊天開一個新的 Remote Control 工作階段，手機和 claude.ai 上會顯示成「Chat on &lt;電腦名稱&gt;」或「Resume interrupted session」。這個 fork 會把每個工作階段的標題改回聊天本來的標題：切換器啟動時、執行中每三分鐘一次，以及每次切換之後。它只用目前登入帳號自己的權杖，也只連到 `api.anthropic.com`。
-> - **更新改從這個 fork 取得。** 更新檢查看的是[這個 fork 的 releases](https://github.com/hhsiao/claude-account-switcher/releases)，版本號排在所依據的原版之後（0.7.103 就是 0.7.1 加上這個修正）。
->
-> 這個 fork 的 release 只有 Windows 版：[下載 `claude-account-switcher-windows-amd64.exe`](https://github.com/hhsiao/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe)。它沒有簽章，Windows 可能會跳出 SmartScreen 警告：按「其他資訊」，再按「仍要執行」。從原版換過來的方法：在系統匣結束切換器，用這個檔案取代舊檔案再啟動；帳號和設定都留在資料夾裡。這份 README 其餘的內容（包括 winget、Scoop，以及 macOS 和 Linux 的下載）說明的都是原專案。
+> 本 fork 從[自己的 releases](https://github.com/hhsiao/claude-account-switcher/releases)檢查更新，第四段版本號代表 fork 的修訂。舊版 0.7.103 的更新程式不支援四段版本號，請結束切換器，從 fork 的 release 下載對應的新版本並手動取代執行檔。帳號及設定仍保留在資料夾。其餘 README 說明上游專案及其套件管理員項目。
 
 > 以下內容由原作者的簡體中文 README 轉成繁體中文，用語可能仍有中國大陸慣用說法。
 
@@ -96,7 +93,7 @@ Claude 只在你主動去看時才顯示用量。想知道 5 小時或每週額�
 | 平臺 | 下載 | 狀態 |
 | --- | --- | --- |
 | 🪟 Windows 10/11 | [`claude-account-switcher-windows-amd64.exe`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-windows-amd64.exe)，或使用下方的 winget / Scoop | 穩定版 |
-| 🍎 macOS（通用版） | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | 已透過 CI 構建，尚未在真實 Mac 上測試 |
+| 🍎 macOS（通用版） | [`claude-account-switcher-macos`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-macos) | 支援 Apple 晶片，Intel 尚未測試 |
 | 🐧 Linux x64 | [`claude-account-switcher-linux-amd64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-amd64) | 測試版 |
 | 🐧 Linux arm64 | [`claude-account-switcher-linux-arm64`](https://github.com/SnlperStripes/claude-account-switcher/releases/latest/download/claude-account-switcher-linux-arm64) | 測試版 |
 
@@ -128,7 +125,7 @@ scoop install https://raw.githubusercontent.com/SnlperStripes/claude-account-swi
 chmod +x claude-account-switcher-macos && xattr -d com.apple.quarantine claude-account-switcher-macos
 ```
 
-首次執行會詢問一次是否允許讀取鑰匙串中的“Claude Safe Storage”，這是 Claude 加密登入憑證所用的金鑰。macOS 版尚未在真實 Mac 上測試，歡迎提交 [macOS 測試報告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+首次執行會詢問一次是否允許讀取鑰匙串中的“Claude Safe Storage”，這是 Claude 加密登入憑證所用的金鑰。已有使用者在 Apple 晶片的 Mac 上使用，參見 [macOS 14.5](https://github.com/SnlperStripes/claude-account-switcher/issues/97) 和 [macOS 27.2](https://github.com/SnlperStripes/claude-account-switcher/issues/110) 的測試報告。目前沒有 Intel Mac 的回報，歡迎提交 [macOS 測試報告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
 
 ### Linux（測試版）
 
@@ -248,9 +245,17 @@ Claude 重新啟動後，會向每個勾選的聊天傳送“The app was quit wh
 
 對每個保持勾選的聊天，切換器會在目標帳號的聊天條目中寫入 Claude 自己在回覆中途退出時留下的標記（`interruptedByQuitAt`），並從其他帳號的副本中移除該標記，避免同一個聊天被繼續兩次。Claude 會在重啟後 24 小時內繼續帶有標記的聊天；在此期間無法繼續的聊天會停在原處。
 
-在 Windows 上，這個視窗使用 WebView2 繪製，Windows 11 和較新的 Windows 10 已自帶。沒有 WebView2 時，會改用普通的 Windows 對話方塊詢問同樣的問題。在 macOS 上使用 WebKit；與 macOS 版的其他部分一樣，尚未在真實 Mac 上測試。在 Linux 上則是 `zenity` 或 `kdialog` 對話方塊。
+在 Windows 上，這個視窗使用 WebView2 繪製，Windows 11 和較新的 Windows 10 已自帶。沒有 WebView2 時，會改用普通的 Windows 對話方塊詢問同樣的問題。在 macOS 上使用 WebKit。在 Linux 上則是 `zenity` 或 `kdialog` 對話方塊。
 
 </details>
+
+## Remote Control 標題
+
+Remote Control 工作階段屬於啟動它的帳號，因此切換後，Claude 會為每個開啟 Remote Control 的聊天啟動新的工作階段。新工作階段原本可能顯示為 `Chat on <電腦名稱>` 或第一則訊息。
+
+切換器在啟動時、每三分鐘以及每次切換後，檢查目前帳號最近 14 天內有變動的聊天，透過 `api.anthropic.com` 使用該帳號自己的登入憑證，將工作階段標題與聊天同步。沒有 Remote Control 的聊天不會產生請求；執行期間已正確命名的工作階段不再查詢。
+
+在 claude.ai 或手機上修改的標題，可能會於下次啟動時改回桌面聊天標題。取消勾選選單中的 **Name Remote Control sessions like their chats** 即可關閉此功能。
 
 ## 終端中的 Claude Code
 
@@ -284,8 +289,9 @@ Claude 的資料目錄因系統和安裝方式而異：
 | --- | --- | --- |
 | 登入 Token | `config.json` 中的 `oauth:tokenCacheV2`、`oauth:tokenCache`、`lastKnownAccountUuid` | 儲存和恢復這三個欄位，其他欄位不動。如果 `config.json` 或 Claude 留在 `config.json.journal` 中的最後一次儲存裡還有別的 Token 快取（`oauth:tokenCache…`，Claude 更新後可能會新增），切換會取消。Claude 其他的 `oauth:` 狀態保持原樣 |
 | 網頁登入會話 | `Network/Cookies`，部分版本位於資料目錄根部 | Claude 關閉後儲存和恢復該檔案及其 journal 檔案 |
-| 聊天列表 | `claude-code-sessions/<account>/<organization>/local_<id>.json` | 補充缺失條目，更新較舊的條目，從不刪除 |
-| 已刪除聊天 | 條目旁的 `deleted_<id>` | 讀取這些標記，已刪除的聊天不會被重新匯入 |
+| 聊天列表 | `claude-code-sessions/<account>/<organization>/local_<id>.json` | 補充缺失條目，更新較舊的條目。保留各帳號自己的 Remote Control 工作階段、星號及連接器；新匯入的條目不帶這些內容 |
+| 已封存聊天 | `isArchived`、`archiveSetAtMs`、`archivedInTerminalAtMs`、`archived-sessions.idx` | 帳號之間同步封存或取消封存，依最新封存或活動時間判斷 |
+| 已刪除聊天 | 條目旁的 `deleted_<id>` | 同步刪除，除非在另一帳號於刪除後繼續使用。被移除的條目備份於 `removed-chats/<account>/<organization>`；不修改 `~/.claude/projects` 中的對話本身 |
 | 定時任務 | `claude-code-sessions/<account>/<organization>/scheduled-tasks.json` | 讓所有帳號使用同一份任務列表。切換離開的帳號儲存著你最新的修改；各副本的執行時間會合並，在一個帳號中已執行的時段不會在下一個帳號中再次執行。在某個帳號中刪除的任務會從所有帳號中移除。在兩個帳號中分別建立的同一任務（名稱和時間相同）只保留一份，即最近編輯過提示詞的那份 |
 | 專案分組 | `local-agent-mode-sessions/<account>/<organization>/spaces.json` | 新增缺失專案、更新較舊的專案，從不刪除。不復制另一個組織的 claude.ai 專案連結，在某個帳號中刪除的專案也不會被複制回來 |
 | 因切換而停住的聊天 | 其 `local_<id>.json` 中的 `interruptedByQuitAt` | 為你選擇繼續的聊天寫入 Claude 自己的退出標記，並從其他帳號的副本和你取消勾選的聊天中移除 |
@@ -313,7 +319,7 @@ Claude 的資料目錄因系統和安裝方式而異：
 | 已儲存的登入、狀態、備份和日誌 | 位於 `~/.claude-account-switcher`（Windows 為 `%USERPROFILE%\.claude-account-switcher`），可透過選單中的“開啟資料資料夾”進入。在 Windows 上，其中的 `webview` 是詢問繼續哪些聊天的視窗所用的 WebView2 配置 |
 | Token | 桌面應用的 Token 按 Claude 原有加密形式儲存，從不寫成明文，只傳送到 `api.anthropic.com` |
 | Claude Code 的 Token（僅在開啟終端選項時） | 按 Claude Code 在 Windows 和 Linux 上自己的方式儲存：只有你的使用者可讀的明文 JSON，位於 `accounts/<id>/cli.json` 和 `cli-backups`。切換器從不傳送、也從不重新整理它們。關閉該選項即停止這一切；刪除這些檔案即可移除副本 |
-| 網路訪問 | `api.anthropic.com` 用於帳號資訊和用量。`api.github.com` 每天一次用於查詢最新版本號，可在 `state.json` 中用 `"noUpdateCheck": true` 關閉。只有點選更新時才會訪問 `github.com` |
+| 網路訪問 | `api.anthropic.com` 用於帳號資訊、用量及 [Remote Control 標題](#remote-control-標題)。`api.github.com` 每天一次用於查詢最新版本號，可在 `state.json` 中用 `"noUpdateCheck": true` 關閉。只有點選更新時才會訪問 `github.com` |
 | 移除帳號 | 退出切換器，刪除 `accounts/` 下對應的資料夾，以及 `state.json` 中的對應條目 |
 | 解除安裝 | 關閉“開機時啟動”，退出程式，刪除可執行檔案和資料資料夾 |
 
@@ -364,7 +370,7 @@ CGO_ENABLED=0 go build -ldflags "-s -w" -o claude-account-switcher .       # Lin
 <details>
 <summary><b>切換後，Claude Code 聊天會怎樣？</b></summary>
 
-它們會一起過來。切換器把其他帳號的聊天列表和專案分組匯入目標帳號，你之前的聊天會出現在側邊欄中，可以繼續進行。
+它們會一起過來。切換器把其他帳號的聊天列表和專案分組匯入目標帳號，你之前的聊天會出現在側邊欄中，可以繼續進行。每個帳號保留自己的 Remote Control 工作階段、星號和連接器。
 
 </details>
 
@@ -415,7 +421,7 @@ CGO_ENABLED=0 go build -ldflags "-s -w" -o claude-account-switcher .       # Lin
 <details>
 <summary><b>能在 macOS 選單欄中檢視 Claude 用量嗎？</b></summary>
 
-macOS 版本會把同樣的圓環放在選單欄中，但尚未在真實 Mac 上測試。歡迎提交 [macOS 測試報告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+可以。macOS 版本會把同樣的圓環放在選單欄中，顯示 5 小時及每週額度與重置時間。
 
 </details>
 
@@ -445,7 +451,7 @@ macOS 版本會把同樣的圓環放在選單欄中，但尚未在真實 Mac 上
 <details>
 <summary><b>支援 macOS 嗎？</b></summary>
 
-macOS 通用版本已透過 CI 構建，但尚未在真實 Mac 上測試。歡迎提交 [macOS 測試報告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
+支援。已有使用者在 Apple 晶片的 Mac 上使用，Intel 機型尚無測試回報。歡迎提交 [macOS 測試報告](https://github.com/SnlperStripes/claude-account-switcher/issues/new?template=macos_report.yml)。
 
 </details>
 

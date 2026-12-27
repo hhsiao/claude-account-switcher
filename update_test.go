@@ -27,6 +27,14 @@ func TestNewerVersion(t *testing.T) {
 		{"", "0.2.0", false},
 		{"0.3", "0.2.0", false},
 		{"0.3.0-beta", "0.2.0", false},
+		{"0.7.3.1", "0.7.3", true},
+		{"0.7.3.2", "0.7.3.1", true},
+		{"0.7.4", "0.7.3.1", true},
+		{"0.7.3", "0.7.3.0", false},
+		{"0.7.3.0", "0.7.3", false},
+		{"0.7.3.1", "0.7.103", true},
+		{"0.7.103", "0.7.3.1", false},
+		{"0.7.3.1.2", "0.7.3", false},
 	} {
 		if got := newerVersion(c.a, c.b); got != c.want {
 			t.Errorf("newerVersion(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
@@ -35,7 +43,7 @@ func TestNewerVersion(t *testing.T) {
 }
 
 func TestCheckUpdate(t *testing.T) {
-	tag, calls := "v99.0.0", 0
+	tag, calls := "v99.0.0.1", 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.Write([]byte(`{"tag_name":"` + tag + `"}`))
@@ -46,8 +54,8 @@ func TestCheckUpdate(t *testing.T) {
 
 	s := &switcher{dir: t.TempDir(), onChange: func() {}}
 	s.checkUpdate(context.Background())
-	if got := s.snapshot().Update; got != "99.0.0" {
-		t.Fatalf("update = %q, want 99.0.0", got)
+	if got := s.snapshot().Update; got != "99.0.0.1" {
+		t.Fatalf("update = %q, want 99.0.0.1", got)
 	}
 	s.checkUpdate(context.Background())
 	if calls != 1 {
